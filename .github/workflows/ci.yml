@@ -1,0 +1,49 @@
+name: PayCare ETL CI
+
+# Déclencheurs : à chaque push ou pull request sur main
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test-etl:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Récupérer le code du dépôt sur le runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Installer Python 3.11
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # 3. Installer les dépendances des tests (le runner part de zéro)
+      - name: Install dependencies
+        run: pip install pandas pytest
+
+      # 4. Lancer les tests EN PREMIER (fail fast)
+      - name: Run unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: pytest -v
+
+      # 5. Construire l'image Docker
+      - name: Build Docker image
+        run: docker build -t paycare-etl .
+
+      # 6. Lancer l'ETL dans le conteneur, avec le dossier data/ monté en volume
+      - name: Run ETL container
+        run: |
+          rm -f data/output_data.csv
+          docker run --rm -v ${{ github.workspace }}/data:/app/data paycare-etl
+
+      # 7. Contrôler le résultat : échoue si le fichier de sortie n'a pas été produit
+      - name: Check ETL output
+        run: |
+          test -f data/output_data.csv
+          cat data/output_data.csv
